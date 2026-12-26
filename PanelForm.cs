@@ -74,7 +74,9 @@ public sealed class PanelForm : Form
     public void UpdateSnapshot(PollSnapshot snapshot)
     {
         _snapshot = snapshot;
-        ClampScroll();
+        // Section heights depend on the data, so re-derive size/position first
+        // (PrepareForShow also re-clamps the scroll offsets), then repaint.
+        PrepareForShow();
         Invalidate();
     }
 
@@ -94,13 +96,12 @@ public sealed class PanelForm : Form
         int rows = (int)(listSpace / (4 * RowHeight));
         _visibleRows = Math.Clamp(rows, MinVisibleRows, MaxVisibleRows);
 
-        int listHeight = _visibleRows * RowHeight;
-        int totalHeight = MainHeaderHeight
-                          + 4 * (SectionHeaderHeight + listHeight + SectionGap)
-                          + FooterHeight;
+        int totalDesign = MainHeaderHeight + FooterHeight;
+        for (int s = 0; s < 4; s++)
+            totalDesign += SectionHeaderHeight + SectionListRows(s) * RowHeight + SectionGap;
 
         int width = (int)(DesignWidth * _scale);
-        int height = (int)(totalHeight * _scale);
+        int height = (int)(totalDesign * _scale);
         Size = new Size(width, height);
 
         // Anchor above the notification area: bottom-right of the work area.
@@ -161,15 +162,20 @@ public sealed class PanelForm : Form
 
     private Rectangle SectionHeaderRect(int section)
     {
-        int top = Scaled(MainHeaderHeight + section * (SectionHeaderHeight + _visibleRows * RowHeight + SectionGap));
-        return new Rectangle(Scaled(HPad), top, Scaled(DesignWidth - 2 * HPad), Scaled(SectionHeaderHeight));
+        // Sections have variable heights (a sparse section reserves only the rows it
+        // actually has), so the top offset accumulates the real heights of all
+        // preceding sections instead of assuming a uniform section height.
+        int top = MainHeaderHeight;
+        for (int s = 0; s < section; s++)
+            top += SectionHeaderHeight + SectionListRows(s) * RowHeight + SectionGap;
+        return new Rectangle(Scaled(HPad), Scaled(top), Scaled(DesignWidth - 2 * HPad), Scaled(SectionHeaderHeight));
     }
 
     private Rectangle ListRect(int section)
     {
         Rectangle header = SectionHeaderRect(section);
         int top = header.Bottom;
-        return new Rectangle(header.Left, top, header.Width, Scaled(_visibleRows * RowHeight));
+        return new Rectangle(header.Left, top, header.Width, Scaled(SectionListRows(section) * RowHeight));
     }
 
     private IReadOnlyList<TrayItem> SectionItems(int section) => section switch
@@ -185,6 +191,15 @@ public sealed class PanelForm : Form
         int count = SectionItems(section).Count;
         int realRows = Math.Min(count, MaxRowsPerSection);
         return realRows + (count > MaxRowsPerSection ? 1 : 0);
+    }
+
+    /// <summary>Rows this section's list actually occupies: its content size capped at
+    /// the scroll window. An empty section still gets one row for its placeholder text,
+    /// so no section ever collapses to zero height.</summary>
+    private int SectionListRows(int section)
+    {
+        int display = DisplayCount(section);
+        return display == 0 ? 1 : Math.Min(display, _visibleRows);
     }
 
     private int MaxScroll(int section) => Math.Max(0, DisplayCount(section) - _visibleRows);
