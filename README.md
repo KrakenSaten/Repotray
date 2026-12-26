@@ -10,11 +10,11 @@ you own and surfaces, in one small flyout panel:
 
 Click any item to open it on github.com in your default browser.
 
-![GitHub Tray panel](docs/screenshot.png)
+![GitHub Tray panel](docs/screenshots/panel.png)
 
-*Screenshot placeholder — the panel shows four sections (Pull requests, Issues,
-Inbox, Dependabot), each with a count and a scrollable list of items. The tray
-icon carries a badge with the total open-item count.*
+*The panel shows four sections (Pull requests, Issues, Inbox, Dependabot), each
+with a count and a scrollable list of items. The tray icon carries a badge with
+the total open-item count. Item text is blurred in this screenshot.*
 
 ## Features
 
@@ -106,4 +106,4 @@ issues/pull-request filter, and exits `0` on success / non-zero on failure.
 
 ## License
 
-See the repository for license information.
+MIT License — see [LICENSE](LICENSE).
