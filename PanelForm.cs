@@ -140,10 +140,10 @@ public sealed class PanelForm : Form
             POINT pt = new() { X = workArea.Right - 2, Y = workArea.Bottom - 2 };
             IntPtr monitor = MonitorFromPoint(pt, MonitorDefaultToNearest);
             if (monitor != IntPtr.Zero
-                && GetDpiForMonitor(monitor, MonitorEffectiveDpi, out double dpiX, out _) == 0
+                && GetDpiForMonitor(monitor, MonitorEffectiveDpi, out uint dpiX, out _) == 0
                 && dpiX > 0)
             {
-                scale = (float)(dpiX / 96.0);
+                scale = dpiX / 96f;
             }
         }
         catch
@@ -623,6 +623,9 @@ public sealed class PanelForm : Form
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromPoint(POINT pt, int flags);
 
+    // The API's dpiX/dpiY out-params are UINT* (4 bytes each), NOT double. Declaring
+    // them as double reads 8 bytes and yields garbage (e.g. -1.0), which silently
+    // collapsed the scale to 1.0 and clipped all text on high-DPI displays.
     [DllImport("shcore.dll")]
-    private static extern int GetDpiForMonitor(IntPtr hMonitor, int dpiType, out double dpiX, out double dpiY);
+    private static extern int GetDpiForMonitor(IntPtr hMonitor, int dpiType, out uint dpiX, out uint dpiY);
 }
