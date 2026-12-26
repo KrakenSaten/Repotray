@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>ARM64</PlatformTarget>
+    <RuntimeIdentifiers>win-arm64</RuntimeIdentifiers>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>GitHubTray</AssemblyName>
+    <RootNamespace>KrakenSaten.GitHubTray</RootNamespace>
+    <Version>1.0.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+    <AssemblyTitle>GitHub Tray</AssemblyTitle>
+    <Product>GitHub Tray</Product>
+    <Description>Lightweight Windows system-tray widget for GitHub pull requests, issues, notifications and Dependabot alerts.</Description>
+    <Company>KrakenSaten</Company>
+    <Copyright>Copyright © 2026 KrakenSaten</Copyright>
+  </PropertyGroup>
+
+</Project>
