@@ -104,6 +104,13 @@ issues/pull-request filter, and exits `0` on success / non-zero on failure.
 - **No telemetry.** No analytics, no external services, no AI services. The only
   network endpoint contacted is the GitHub API.
 
+## Support
+
+Questions or problems? Open an [issue](https://github.com/KrakenSaten/github-tray/issues)
+or email a26667116@gmail.com
+
+This project is not affiliated with or endorsed by GitHub.
+
 ## License
 
 MIT License — see [LICENSE](LICENSE).
