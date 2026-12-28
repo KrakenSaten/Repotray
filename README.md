@@ -7,23 +7,32 @@ you own and surfaces, in one small flyout panel:
 - **Issues** — all open issues (pull requests filtered out)
 - **Inbox** — your GitHub notifications
 - **Dependabot** — open security alerts
+- **Usage** — this month's GitHub billing: totals (gross / discount / net) and
+  your top repositories by spend
 
 Click any item to open it on github.com in your default browser.
 
 ![Repotray panel](docs/screenshots/panel.png)
 
-*The panel shows four sections (Pull requests, Issues, Inbox, Dependabot), each
+*The panel shows five sections (Pull requests, Issues, Inbox, Dependabot, Usage), each
 with a count and a scrollable list of items. The tray icon carries a badge with
-the total open-item count. Item text is blurred in this screenshot.*
+the total open-item count. Item text, repository names and billing amounts are
+blurred in this screenshot.*
 
 ## Features
 
-- **One icon, four sections.** A tray icon with a badge count and a tooltip
+- **One icon, five sections.** A tray icon with a badge count and a tooltip
   breakdown (`PR 3 · Issues 5 · Inbox 2 · Alerts 0`). Left-click opens the
   flyout; right-click offers *Refresh now*, *Settings…*, *Start with Windows*
-  and *Exit*.
+  and *Exit*. The badge counts actionable items only — usage rows are not
+  counted.
 - **Live across all your repos.** Repositories are discovered from the API on
   every poll cycle — nothing is hardcoded.
+- **Billing at a glance.** The Usage section shows the current month's gross,
+  discount and net totals plus your top five repositories by spend; clicking a
+  row opens the GitHub billing usage page. It refreshes at most once per hour.
+  Requires a token with the `user` scope (`gh auth refresh -s user`) — without
+  it the section shows "usage unavailable" and everything else keeps working.
 - **Click to open.** Clicking a row opens the pull request, issue, notification
   or Dependabot alert on github.com.
 - **Works offline.** The last good data is cached on disk, so the panel keeps
@@ -43,7 +52,9 @@ the total open-item count. Item text is blurred in this screenshot.*
   self-contained and needs no separate runtime.
 - **[GitHub CLI (`gh`)](https://cli.github.com), authenticated** — the app
   obtains its API token by running `gh auth token` once at startup. Sign in with
-  `gh auth login`. The token is never stored or logged by this app.
+  `gh auth login`. The token is never stored or logged by this app. The Usage
+  section additionally requires the `user` scope — refresh with
+  `gh auth refresh -s user`; without it the section shows "usage unavailable".
 
 ## Build and run
 
@@ -77,8 +88,10 @@ client and data shaping against the live GitHub API:
 ```
 
 It prints per-section counts (repositories, pull requests, issues, notifications,
-Dependabot alerts), validates the token path, asserts the read-only guard and the
-issues/pull-request filter, and exits `0` on success / non-zero on failure.
+Dependabot alerts and billing usage), validates the token path, asserts the
+read-only guard, the issues/pull-request filter and the usage shaping, and exits
+`0` on success / non-zero on failure. A refused or unparseable usage endpoint is
+reported as "usage unavailable" and still exits `0`.
 
 ## Development notes
 
@@ -86,6 +99,9 @@ issues/pull-request filter, and exits `0` on success / non-zero on failure.
   `https://api.github.com`). It exists **only** for offline/simulation testing
   (for example pointing at an unreachable address to verify the cached-data
   fallback). Do not use it in normal operation.
+- `--usage-user <login>` overrides the username used for the billing usage
+  endpoint. It exists **only** for testing the Usage section's fault isolation
+  (for example a name the API must reject). Do not use it in normal operation.
 - The app is a single-project WinForms application targeting `net10.0-windows`
   with **zero external NuGet packages** — only in-box `System.Net.Http` and
   `System.Text.Json`.
@@ -103,6 +119,10 @@ issues/pull-request filter, and exits `0` on success / non-zero on failure.
   output. The app keeps no token file of its own.
 - **No telemetry.** No analytics, no external services, no AI services. The only
   network endpoint contacted is the GitHub API.
+- **Billing usage stays local.** Usage totals and repository names are read at
+  most once per hour for the panel only. They are cached on this machine (like
+  all other app data) and never leave it; logs record request status and monthly
+  totals, never raw payloads.
 
 ## Support
 
