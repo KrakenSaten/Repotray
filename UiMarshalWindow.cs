@@ -1,4 +1,4 @@
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// A hidden zero-size top-level window that serves as the marshalling target

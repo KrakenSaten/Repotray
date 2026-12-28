@@ -1,4 +1,4 @@
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>Human-friendly relative age ("3 h ago", "2 d ago", ...).</summary>
 public static class RelativeTime

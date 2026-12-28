@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// Wires everything together: tray icon, right-click menu, flyout panel, polling
@@ -31,8 +31,19 @@ public sealed class AppController : IDisposable
 
     public AppController(string apiBase)
     {
+        // Both migrations must run before anything reads the app-data paths
+        // (settings, logger) or the autostart state (tray checkmark).
+        IReadOnlyList<string> migrationNotes = AppPaths.MigrateLegacyData();
+        bool autostartMigrated = StartupManager.MigrateLegacyValue();
+
         _settings = AppSettings.Load();
         _logger = new AppLogger();
+
+        foreach (string note in migrationNotes)
+            _logger.AppLog($"app-data migration: {note}");
+        if (autostartMigrated)
+            _logger.AppLog("autostart: Run value migrated from the pre-rename name (state preserved)");
+
         _client = new GitHubClient(_logger, apiBase);
         _polling = new PollingService(_client, _logger);
         _polling.IntervalSeconds = _settings.PollIntervalSeconds;
@@ -42,7 +53,7 @@ public sealed class AppController : IDisposable
     public void Run()
     {
         string version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0";
-        _logger.AppLog($"GitHub Tray {version} starting (pid {Environment.ProcessId}, " +
+        _logger.AppLog($"Repotray {version} starting (pid {Environment.ProcessId}, " +
                        $"arch {RuntimeInformation.OSArchitecture}, .NET {Environment.Version}, " +
                        $"api {_client.ApiBase})");
 
@@ -117,7 +128,7 @@ public sealed class AppController : IDisposable
         _tray = new NotifyIcon
         {
             Icon = TrayIconFactory.Create(0, false, false),
-            Text = "GitHub Tray",
+            Text = "Repotray",
             Visible = true,
             ContextMenuStrip = _menu,
         };
@@ -171,7 +182,7 @@ public sealed class AppController : IDisposable
 
         string line1 = $"PR {_snapshot.PullRequests.Count} · Issues {_snapshot.Issues.Count} · " +
                        $"Inbox {_snapshot.Notifications.Count} · Alerts {_snapshot.DependabotAlerts.Count}";
-        string tip = $"GitHub Tray\n{line1}";
+        string tip = $"Repotray\n{line1}";
 
         if (_snapshot.TokenProblem)
             tip += "\nToken problem — run 'gh auth login'";

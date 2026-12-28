@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// Headless verification of the full API client and data shaping. It exercises
@@ -9,7 +9,7 @@ namespace KrakenSaten.GitHubTray;
 /// filter and the offline cache round-trip. It prints per-section counts and exits
 /// 0 on success / non-zero on failure. No UI is created.
 ///
-/// Run:  GitHubTray.exe --self-test [--api-base &lt;url&gt;]
+/// Run:  Repotray.exe --self-test [--api-base &lt;url&gt;]
 ///
 /// A WinExe has no console: output is attached/allocated for interactive runs and
 /// ALWAYS written to a temp file, which is the reliable channel.
@@ -32,7 +32,7 @@ public static class SelfTest
 
         string apiBase = CliOptions.GetApiBase(args);
 
-        Report.AppendLine("GitHub Tray self-test");
+        Report.AppendLine("Repotray self-test");
         Report.AppendLine($"api base:  {apiBase}");
         Report.AppendLine($"time:      {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         Report.AppendLine();
@@ -136,7 +136,7 @@ public static class SelfTest
 
         Check("offline cache round-trip preserves counts", () =>
         {
-            string tempPath = Path.Combine(Path.GetTempPath(), $"github-tray-selftest-{Guid.NewGuid():N}.json");
+            string tempPath = Path.Combine(Path.GetTempPath(), $"repotray-selftest-{Guid.NewGuid():N}.json");
             try
             {
                 CacheStore.Save(snapshot, tempPath);
@@ -163,7 +163,7 @@ public static class SelfTest
         try { Console.Write(output); } catch { /* no console available */ }
         try
         {
-            File.WriteAllText(Path.Combine(Path.GetTempPath(), "github-tray-selftest.log"), output);
+            File.WriteAllText(Path.Combine(Path.GetTempPath(), "repotray-selftest.log"), output);
         }
         catch
         {

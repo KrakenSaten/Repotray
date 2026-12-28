@@ -4,7 +4,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// Read-only GitHub REST client.
@@ -295,7 +295,7 @@ public sealed class GitHubClient : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
-        request.Headers.TryAddWithoutValidation("User-Agent", "GitHubTray/1.0");
+        request.Headers.TryAddWithoutValidation("User-Agent", "Repotray/1.1");
         if (!string.IsNullOrEmpty(_token))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
 

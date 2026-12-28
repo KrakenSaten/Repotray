@@ -1,4 +1,4 @@
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>A repository owned by the authenticated user.</summary>
 public sealed class RepoInfo

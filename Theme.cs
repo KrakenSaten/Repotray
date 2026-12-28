@@ -1,6 +1,6 @@
 using System.Drawing;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>Shared dark palette and small control factories.</summary>
 internal static class Theme

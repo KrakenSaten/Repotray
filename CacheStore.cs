@@ -1,9 +1,9 @@
 using System.Text.Json;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
-/// Persists the last good snapshot to %LOCALAPPDATA%\GitHubTray\cache.json so the
+/// Persists the last good snapshot to %LOCALAPPDATA%\Repotray\cache.json so the
 /// panel keeps working offline. Best-effort: a corrupted or unwritable cache is
 /// treated as "no cache", never as a crash.
 /// </summary>

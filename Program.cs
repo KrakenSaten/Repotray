@@ -1,10 +1,10 @@
 using System.Threading;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 internal static class Program
 {
-    private const string SingleInstanceMutexName = @"Local\GitHubTray-SingleInstance";
+    private const string SingleInstanceMutexName = @"Local\Repotray-SingleInstance";
 
     [STAThread]
     private static int Main(string[] args)
@@ -35,7 +35,7 @@ internal static class Program
             try
             {
                 File.WriteAllText(
-                    Path.Combine(Path.GetTempPath(), "github-tray-crash.txt"),
+                    Path.Combine(Path.GetTempPath(), "repotray-crash.txt"),
                     ex.ToString());
             }
             catch

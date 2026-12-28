@@ -1,4 +1,4 @@
-# GitHub Tray
+# Repotray
 
 A lightweight Windows system-tray widget for GitHub. It watches every repository
 you own and surfaces, in one small flyout panel:
@@ -10,7 +10,7 @@ you own and surfaces, in one small flyout panel:
 
 Click any item to open it on github.com in your default browser.
 
-![GitHub Tray panel](docs/screenshots/panel.png)
+![Repotray panel](docs/screenshots/panel.png)
 
 *The panel shows four sections (Pull requests, Issues, Inbox, Dependabot), each
 with a count and a scrollable list of items. The tray icon carries a badge with
@@ -60,7 +60,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 Run the published executable:
 
 ```powershell
-.\publish\GitHubTray.exe
+.\publish\Repotray.exe
 ```
 
 On first launch the tray icon appears; the panel fills in after the first poll
@@ -73,7 +73,7 @@ The executable includes a headless verification mode that exercises the full API
 client and data shaping against the live GitHub API:
 
 ```powershell
-.\publish\GitHubTray.exe --self-test
+.\publish\Repotray.exe --self-test
 ```
 
 It prints per-section counts (repositories, pull requests, issues, notifications,
@@ -90,7 +90,7 @@ issues/pull-request filter, and exits `0` on success / non-zero on failure.
   with **zero external NuGet packages** — only in-box `System.Net.Http` and
   `System.Text.Json`.
 - Logs (`app.log`), settings (`settings.json`) and the offline cache
-  (`cache.json`) live under `%LOCALAPPDATA%\GitHubTray`.
+  (`cache.json`) live under `%LOCALAPPDATA%\Repotray`.
 
 ## Privacy
 

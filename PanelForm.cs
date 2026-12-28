@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// Borderless flyout panel anchored above the notification area (bottom-right of
@@ -319,7 +319,7 @@ public sealed class PanelForm : Form
         using (Brush divider = new SolidBrush(Theme.Border))
             g.FillRectangle(divider, Scaled(HPad), height - 1, ClientSize.Width - 2 * Scaled(HPad), 1);
 
-        TextRenderer.DrawText(g, "GitHub Tray", _mainHeaderFont,
+        TextRenderer.DrawText(g, "Repotray", _mainHeaderFont,
             new Rectangle(Scaled(HPad), 0, ClientSize.Width - 2 * Scaled(HPad), height),
             Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
 
