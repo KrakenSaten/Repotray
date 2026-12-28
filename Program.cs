@@ -15,6 +15,7 @@ internal static class Program
                 return SelfTest.Run(args);
 
             string apiBase = CliOptions.GetApiBase(args);
+            string? usageUser = CliOptions.GetUsageUser(args);
 
             using var mutex = new Mutex(true, SingleInstanceMutexName, out bool createdNew);
             if (!createdNew)
@@ -26,7 +27,7 @@ internal static class Program
             // Must be set before any Control is created on this thread.
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
 
-            using var controller = new AppController(apiBase);
+            using var controller = new AppController(apiBase, usageUser);
             controller.Run();
             return 0;
         }
@@ -73,5 +74,25 @@ internal static class CliOptions
         }
 
         return DefaultApiBase;
+    }
+
+    /// <summary>
+    /// Reads <c>--usage-user &lt;login&gt;</c>. Test-only hook (mirrors
+    /// <c>--api-base</c>) overriding the username used for the billing usage
+    /// endpoint — e.g. a name the API must reject — to verify the Usage
+    /// section's fault isolation; defaults to the authenticated user.
+    /// </summary>
+    public static string? GetUsageUser(string[] args)
+    {
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--usage-user", StringComparison.OrdinalIgnoreCase))
+            {
+                string value = args[i + 1].Trim();
+                if (value.Length > 0) return value;
+            }
+        }
+
+        return null;
     }
 }

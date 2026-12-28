@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace KrakenSaten.Repotray;
 
 /// <summary>A repository owned by the authenticated user.</summary>
@@ -26,6 +28,53 @@ public sealed class TrayItem
     public int Number { get; set; }
 }
 
+/// <summary>Money formatting shared by the panel, the client log and the self-test.</summary>
+public static class Money
+{
+    /// <summary>Dashboard convention: 2 decimals, invariant culture, $ prefix.</summary>
+    public static string Format(decimal amount) =>
+        "$" + amount.ToString("0.00", CultureInfo.InvariantCulture);
+}
+
+/// <summary>One repository's aggregated billing usage for a month.</summary>
+public sealed class UsageRepo
+{
+    /// <summary>Bare repository name as returned by the usage endpoint.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    public decimal GrossAmount { get; set; }
+}
+
+/// <summary>
+/// Billing usage for one calendar month, aggregated in-app from the detailed
+/// usage endpoint (monthly totals + per-repository gross totals). Doubles as
+/// part of the offline cache payload so the panel keeps showing it offline.
+/// </summary>
+public sealed class UsageData
+{
+    public int Year { get; set; }
+    public int Month { get; set; }
+
+    public decimal GrossAmount { get; set; }
+    public decimal DiscountAmount { get; set; }
+    public decimal NetAmount { get; set; }
+
+    /// <summary>Number of usage line items behind the totals.</summary>
+    public int ItemCount { get; set; }
+
+    /// <summary>Per-repository gross totals, sorted by gross amount descending.</summary>
+    public List<UsageRepo> Repos { get; set; } = new();
+
+    /// <summary>
+    /// True when the endpoint refused the request (403/404/scope) or the
+    /// payload could not be parsed. A usage failure never sets the snapshot's
+    /// global Error flag (fault isolation).
+    /// </summary>
+    public bool Unavailable { get; set; }
+
+    public DateTimeOffset FetchedAt { get; set; }
+}
+
 /// <summary>
 /// One poll cycle's shaped result. Doubles as the on-disk offline cache payload
 /// so the panel keeps working when the network or the API is unavailable.
@@ -39,6 +88,13 @@ public sealed class PollSnapshot
     public List<TrayItem> Issues { get; set; } = new();
     public List<TrayItem> Notifications { get; set; } = new();
     public List<TrayItem> DependabotAlerts { get; set; } = new();
+
+    /// <summary>
+    /// Billing usage for the current month; null until the first fetch (or when
+    /// loading a cache written before this feature existed). Never counted in
+    /// <see cref="TotalCount"/> — the tray badge counts actionable items only.
+    /// </summary>
+    public UsageData? Usage { get; set; }
 
     /// <summary>Masked, user-facing error of the latest cycle; null when healthy.</summary>
     public string? Error { get; set; }

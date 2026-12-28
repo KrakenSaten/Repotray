@@ -29,7 +29,7 @@ public sealed class AppController : IDisposable
     private (int Total, bool TokenProblem, bool RateLimitWarning)? _iconKey;
     private bool _disposed;
 
-    public AppController(string apiBase)
+    public AppController(string apiBase, string? usageUserOverride = null)
     {
         // Both migrations must run before anything reads the app-data paths
         // (settings, logger) or the autostart state (tray checkmark).
@@ -44,7 +44,7 @@ public sealed class AppController : IDisposable
         if (autostartMigrated)
             _logger.AppLog("autostart: Run value migrated from the pre-rename name (state preserved)");
 
-        _client = new GitHubClient(_logger, apiBase);
+        _client = new GitHubClient(_logger, apiBase, usageUserOverride);
         _polling = new PollingService(_client, _logger);
         _polling.IntervalSeconds = _settings.PollIntervalSeconds;
         _marshalWindow = new UiMarshalWindow();
