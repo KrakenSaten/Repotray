@@ -1,4 +1,4 @@
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// Runtime read-only enforcement: any HTTP request whose method is not GET is
@@ -16,7 +16,7 @@ internal sealed class ReadOnlyGuardHandler : DelegatingHandler
         if (!HttpMethod.Get.Equals(request.Method))
         {
             throw new InvalidOperationException(
-                $"GitHub Tray is read-only: only GET requests are allowed (attempted {request.Method}).");
+                $"Repotray is read-only: only GET requests are allowed (attempted {request.Method}).");
         }
 
         return base.SendAsync(request, cancellationToken);

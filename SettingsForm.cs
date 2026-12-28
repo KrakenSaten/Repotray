@@ -1,7 +1,7 @@
 using System.Drawing;
 using System.Globalization;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// Compact dark settings dialog. Edits a clone of the current settings; on OK the

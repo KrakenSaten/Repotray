@@ -1,6 +1,6 @@
 using System.Drawing;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>Shared dark palette and small control factories.</summary>
 internal static class Theme
@@ -18,8 +18,8 @@ internal static class Theme
     public static readonly Color Blue = Color.FromArgb(104, 142, 255);
     public static readonly Color Purple = Color.FromArgb(178, 128, 255);
 
-    /// <summary>Section accent colours, in panel order: PR, Issues, Inbox, Dependabot.</summary>
-    public static readonly Color[] SectionAccents = { Blue, Green, Amber, Red };
+    /// <summary>Section accent colours, in panel order: PR, Issues, Inbox, Dependabot, Usage.</summary>
+    public static readonly Color[] SectionAccents = { Blue, Green, Amber, Red, Cyan };
 
     /// <summary>
     /// Flat dark button that sizes to its text. AutoSize + padding keeps the

@@ -1,16 +1,20 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Globalization;
 using System.Runtime.InteropServices;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// Borderless flyout panel anchored above the notification area (bottom-right of
-/// the work area). Four custom-drawn sections — Pull requests, Issues, Inbox,
-/// Dependabot — each with a header (glyph + name + count) and a scrollable list
-/// (max 20 rows, then a "… N more" line). Rows show title, repo and relative age;
-/// clicking a row raises <see cref="ItemClicked"/> with the github.com URL.
+/// the work area). Five custom-drawn sections — Pull requests, Issues, Inbox,
+/// Dependabot, Usage — each with a header (glyph + name + count) and a scrollable
+/// list (max 20 rows, then a "… N more" line). Rows show title, repo and relative
+/// age; clicking a row raises <see cref="ItemClicked"/> with the github.com URL.
+/// The Usage section differs: its header carries the month label and the monthly
+/// gross/discount/net totals, and its rows are the top repositories by gross
+/// amount (name + amount); clicking any of them opens the billing usage page.
 ///
 /// DPI: the panel is fully custom-drawn, so it owns its scaling explicitly —
 /// design metrics at 96 DPI are multiplied by the primary monitor's scale factor
@@ -33,7 +37,15 @@ public sealed class PanelForm : Form
     private const int ScrollRowsPerNotch = 3;
     private const int ScreenMarginPx = 16; // physical px gap to the work-area edges
 
-    private static readonly string[] SectionNames = { "Pull requests", "Issues", "Inbox", "Dependabot" };
+    private static readonly string[] SectionNames = { "Pull requests", "Issues", "Inbox", "Dependabot", "Usage" };
+
+    private const int SectionCount = 5;
+    private const int UsageSection = 4;
+
+    /// <summary>Owner decision: the Usage list shows the top 5 repositories by gross amount.</summary>
+    private const int UsageTopRepos = 5;
+
+    private const string BillingUsageUrl = "https://github.com/settings/billing/usage";
 
     private readonly Font _mainHeaderFont;
     private readonly Font _headerFont;
@@ -43,7 +55,7 @@ public sealed class PanelForm : Form
 
     private float _scale = 1f;
     private PollSnapshot _snapshot = new();
-    private readonly int[] _scroll = new int[4];
+    private readonly int[] _scroll = new int[SectionCount];
     private int _visibleRows = MaxVisibleRows;
     private int _hoverSection = -1;
     private int _hoverRow = -1; // absolute index within the section's display list
@@ -91,13 +103,13 @@ public sealed class PanelForm : Form
         // How many rows fit per section given the available work-area height.
         double availableDesignHeight = (workArea.Height - ScreenMarginPx * 2) / (double)_scale;
         double fixedDesign = MainHeaderHeight + FooterHeight
-                             + 4 * SectionHeaderHeight + 4 * SectionGap;
+                             + SectionCount * SectionHeaderHeight + SectionCount * SectionGap;
         double listSpace = availableDesignHeight - fixedDesign;
-        int rows = (int)(listSpace / (4 * RowHeight));
+        int rows = (int)(listSpace / (SectionCount * RowHeight));
         _visibleRows = Math.Clamp(rows, MinVisibleRows, MaxVisibleRows);
 
         int totalDesign = MainHeaderHeight + FooterHeight;
-        for (int s = 0; s < 4; s++)
+        for (int s = 0; s < SectionCount; s++)
             totalDesign += SectionHeaderHeight + SectionListRows(s) * RowHeight + SectionGap;
 
         int width = (int)(DesignWidth * _scale);
@@ -188,10 +200,32 @@ public sealed class PanelForm : Form
 
     private int DisplayCount(int section)
     {
+        if (section == UsageSection) return UsageDisplayCount();
+
         int count = SectionItems(section).Count;
         int realRows = Math.Min(count, MaxRowsPerSection);
         return realRows + (count > MaxRowsPerSection ? 1 : 0);
     }
+
+    // --- usage section geometry --------------------------------------------------
+
+    /// <summary>Clickable per-repo rows: the top N by gross amount, descending (owner decision).</summary>
+    private int UsageRowCount()
+    {
+        UsageData? usage = _snapshot.Usage;
+        if (usage is null || usage.Unavailable || usage.ItemCount == 0) return 0;
+        return Math.Min(usage.Repos.Count, UsageTopRepos);
+    }
+
+    /// <summary>Repos beyond the top-N rows: represented by the "… N more" line, never clickable.</summary>
+    private int UsageMoreCount()
+    {
+        UsageData? usage = _snapshot.Usage;
+        if (usage is null || usage.Unavailable || usage.ItemCount == 0) return 0;
+        return usage.Repos.Count > UsageTopRepos ? usage.Repos.Count - UsageTopRepos : 0;
+    }
+
+    private int UsageDisplayCount() => UsageRowCount() + (UsageMoreCount() > 0 ? 1 : 0);
 
     /// <summary>Rows this section's list actually occupies: its content size capped at
     /// the scroll window. An empty section still gets one row for its placeholder text,
@@ -206,7 +240,7 @@ public sealed class PanelForm : Form
 
     private void ClampScroll()
     {
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < SectionCount; i++)
             _scroll[i] = Math.Clamp(_scroll[i], 0, MaxScroll(i));
     }
 
@@ -215,7 +249,7 @@ public sealed class PanelForm : Form
     /// <summary>Returns (section, absoluteRow) for a client point, or (-1, -1).</summary>
     private (int Section, int Row) HitTest(Point clientPoint)
     {
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < SectionCount; i++)
         {
             Rectangle list = ListRect(i);
             if (!list.Contains(clientPoint)) continue;
@@ -238,6 +272,14 @@ public sealed class PanelForm : Form
 
         (int section, int row) = HitTest(e.Location);
         if (section < 0) return;
+
+        if (section == UsageSection)
+        {
+            // Every usage row opens the billing usage page; the "… N more"
+            // line is not clickable.
+            if (row < UsageRowCount()) ItemClicked?.Invoke(BillingUsageUrl);
+            return;
+        }
 
         IReadOnlyList<TrayItem> items = SectionItems(section);
         // Only real rows are clickable; the "… N more" line is not.
@@ -266,9 +308,16 @@ public sealed class PanelForm : Form
         base.OnMouseMove(e);
         (int section, int row) = HitTest(e.Location);
 
-        // Only real rows highlight.
-        if (section >= 0 && row >= Math.Min(SectionItems(section).Count, MaxRowsPerSection))
+        // Only real rows highlight: item sections cap at their item count, the
+        // Usage section at its per-repo rows (the "… N more" line never does).
+        if (section == UsageSection)
+        {
+            if (row >= UsageRowCount()) row = -1;
+        }
+        else if (section >= 0 && row >= Math.Min(SectionItems(section).Count, MaxRowsPerSection))
+        {
             row = -1;
+        }
 
         if (section != _hoverSection || row != _hoverRow)
         {
@@ -304,7 +353,7 @@ public sealed class PanelForm : Form
         g.Clear(Theme.Back);
 
         DrawMainHeader(g);
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < SectionCount; i++)
             DrawSection(g, i);
         DrawFooter(g);
 
@@ -319,7 +368,7 @@ public sealed class PanelForm : Form
         using (Brush divider = new SolidBrush(Theme.Border))
             g.FillRectangle(divider, Scaled(HPad), height - 1, ClientSize.Width - 2 * Scaled(HPad), 1);
 
-        TextRenderer.DrawText(g, "GitHub Tray", _mainHeaderFont,
+        TextRenderer.DrawText(g, "Repotray", _mainHeaderFont,
             new Rectangle(Scaled(HPad), 0, ClientSize.Width - 2 * Scaled(HPad), height),
             Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
 
@@ -344,14 +393,21 @@ public sealed class PanelForm : Form
         var glyphRect = new Rectangle(header.Left, header.Top + (header.Height - glyphSize) / 2, glyphSize, glyphSize);
         DrawSectionGlyph(g, section, glyphRect, accent);
 
-        // Header name.
         int textLeft = glyphRect.Right + Scaled(8);
-        TextRenderer.DrawText(g, SectionNames[section], _headerFont,
-            new Rectangle(textLeft, header.Top, header.Width - (textLeft - header.Left) - Scaled(60), header.Height),
-            Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+        if (section == UsageSection)
+        {
+            DrawUsageHeader(g, header, textLeft);
+        }
+        else
+        {
+            // Header name.
+            TextRenderer.DrawText(g, SectionNames[section], _headerFont,
+                new Rectangle(textLeft, header.Top, header.Width - (textLeft - header.Left) - Scaled(60), header.Height),
+                Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
 
-        // Count pill (right-aligned).
-        DrawCountPill(g, header, SectionItems(section).Count, accent);
+            // Count pill (right-aligned).
+            DrawCountPill(g, header, SectionItems(section).Count, accent);
+        }
 
         // Separator under the header.
         using (Pen separator = new(Theme.Border))
@@ -382,8 +438,79 @@ public sealed class PanelForm : Form
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
     }
 
+    /// <summary>
+    /// Usage header: section name + month label on the left, the monthly totals
+    /// (gross / discount / net, dashboard currency convention) right-aligned.
+    /// The totals appear only when real data is present; the month label falls
+    /// back to the short form when the full form would squeeze the totals.
+    /// </summary>
+    private void DrawUsageHeader(Graphics g, Rectangle header, int textLeft)
+    {
+        UsageData? usage = _snapshot.Usage;
+        bool showTotals = usage is not null && !usage.Unavailable && usage.ItemCount > 0;
+
+        string totalsText = showTotals
+            ? $"{Money.Format(usage!.GrossAmount)} gross · {Money.Format(usage.DiscountAmount)} discount · {Money.Format(usage.NetAmount)} net"
+            : string.Empty;
+        Size totalsSize = totalsText.Length > 0
+            ? TextRenderer.MeasureText(g, totalsText, _footerFont)
+            : Size.Empty;
+
+        // Section name.
+        var nameRect = new Rectangle(textLeft, header.Top,
+            TextRenderer.MeasureText(g, SectionNames[UsageSection], _headerFont).Width + Scaled(2), header.Height);
+        TextRenderer.DrawText(g, SectionNames[UsageSection], _headerFont, nameRect, Theme.Text,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+
+        // Month label: full form when it fits beside the totals, short form otherwise.
+        int monthLimit = (totalsSize.Width > 0 ? header.Right - totalsSize.Width - Scaled(12) : header.Right)
+                         - nameRect.Right - Scaled(6);
+        string monthFull = UsageMonthLabel(false);
+        string month = TextRenderer.MeasureText(g, monthFull, _footerFont).Width <= monthLimit
+            ? monthFull
+            : UsageMonthLabel(true);
+        TextRenderer.DrawText(g, month, _footerFont,
+            new Rectangle(nameRect.Right + Scaled(6), header.Top, Math.Max(0, monthLimit), header.Height),
+            Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+
+        // Monthly totals (only with real data).
+        if (totalsSize.Width > 0)
+        {
+            TextRenderer.DrawText(g, totalsText, _footerFont,
+                new Rectangle(header.Right - totalsSize.Width, header.Top, totalsSize.Width, header.Height),
+                Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.SingleLine);
+        }
+    }
+
+    /// <summary>Month label from the fetched month, or the current local month when no data is loaded yet.</summary>
+    private string UsageMonthLabel(bool shortForm)
+    {
+        UsageData? usage = _snapshot.Usage;
+        int year, month;
+        if (usage is not null && usage.Year >= 2000 && usage.Month is >= 1 and <= 12)
+        {
+            year = usage.Year;
+            month = usage.Month;
+        }
+        else
+        {
+            DateTime now = DateTime.Now;
+            year = now.Year;
+            month = now.Month;
+        }
+
+        return new DateTime(year, month, 1)
+            .ToString(shortForm ? "MMM yyyy" : "MMMM yyyy", CultureInfo.InvariantCulture);
+    }
+
     private void DrawSectionList(Graphics g, int section, Rectangle list)
     {
+        if (section == UsageSection)
+        {
+            DrawUsageList(g, list);
+            return;
+        }
+
         IReadOnlyList<TrayItem> items = SectionItems(section);
         int count = items.Count;
         int realRows = Math.Min(count, MaxRowsPerSection);
@@ -457,6 +584,88 @@ public sealed class PanelForm : Form
         TextRenderer.DrawText(g, text, _subFont,
             new Rectangle(rowRect.Left + Scaled(8), rowRect.Top, rowRect.Width - Scaled(16), rowRect.Height),
             Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+    }
+
+    // --- usage section list --------------------------------------------------------
+
+    private void DrawUsageList(Graphics g, Rectangle list)
+    {
+        UsageData? usage = _snapshot.Usage;
+        int rowHeight = Scaled(RowHeight);
+
+        Region oldClip = g.Clip;
+        g.SetClip(list);
+
+        if (usage is null)
+        {
+            DrawUsagePlaceholder(g, list, "usage not loaded yet", rowHeight);
+        }
+        else if (usage.Unavailable)
+        {
+            DrawUsagePlaceholder(g, list, "usage unavailable", rowHeight);
+        }
+        else if (usage.ItemCount == 0)
+        {
+            DrawUsagePlaceholder(g, list, "no usage this month", rowHeight);
+        }
+        else
+        {
+            int rowCount = UsageRowCount();
+            int moreCount = UsageMoreCount();
+
+            for (int j = 0; j < _visibleRows; j++)
+            {
+                int absolute = _scroll[UsageSection] + j;
+                if (absolute >= UsageDisplayCount()) break;
+
+                int y = list.Top + j * rowHeight;
+                var rowRect = new Rectangle(list.Left, y, list.Width, rowHeight);
+
+                if (absolute < rowCount)
+                {
+                    bool hovered = _hoverSection == UsageSection && _hoverRow == absolute;
+                    DrawUsageRow(g, usage.Repos[absolute], rowRect, hovered);
+                }
+                else if (moreCount > 0 && absolute == rowCount)
+                {
+                    DrawMoreLine(g, moreCount, rowRect);
+                }
+            }
+        }
+
+        g.Clip = oldClip;
+    }
+
+    private void DrawUsagePlaceholder(Graphics g, Rectangle list, string text, int rowHeight)
+    {
+        TextRenderer.DrawText(g, text, _subFont,
+            new Rectangle(list.Left + Scaled(6), list.Top, list.Width - Scaled(12), rowHeight),
+            Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+    }
+
+    /// <summary>Usage row: repository name on the left, gross amount right-aligned.</summary>
+    private void DrawUsageRow(Graphics g, UsageRepo repo, Rectangle rowRect, bool hovered)
+    {
+        if (hovered)
+        {
+            using Brush hoverBrush = new SolidBrush(Color.FromArgb(26, 255, 255, 255));
+            Rectangle hoverRect = rowRect;
+            hoverRect.Inflate(-2, -1);
+            using GraphicsPath path = RoundedRectanglePath(hoverRect, Scaled(6));
+            g.FillPath(hoverBrush, path);
+        }
+
+        string amount = Money.Format(repo.GrossAmount);
+        Size amountSize = TextRenderer.MeasureText(g, amount, _titleFont);
+        var amountRect = new Rectangle(rowRect.Right - Scaled(8) - amountSize.Width, rowRect.Top,
+            amountSize.Width, rowRect.Height);
+
+        int nameWidth = amountRect.Left - Scaled(10) - (rowRect.Left + Scaled(8));
+        var nameRect = new Rectangle(rowRect.Left + Scaled(8), rowRect.Top, Math.Max(0, nameWidth), rowRect.Height);
+
+        DrawClippedText(g, repo.Name, _titleFont, Theme.Text, nameRect, TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, amount, _titleFont, amountRect, Theme.Muted,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.SingleLine);
     }
 
     private void DrawFooter(Graphics g)
@@ -541,7 +750,7 @@ public sealed class PanelForm : Form
                 g.DrawLine(pen, body.Right, body.Top, body.Left + body.Width / 2, body.Top + body.Height * 0.55f);
                 break;
             }
-            default: // Dependabot: a warning triangle with an exclamation mark.
+            case 3: // Dependabot: a warning triangle with an exclamation mark.
             {
                 var triangle = new PointF[]
                 {
@@ -554,19 +763,29 @@ public sealed class PanelForm : Form
                 g.DrawLine(pen, x + w / 2, y + h * 0.62f, x + w / 2, y + h * 0.82f);
                 break;
             }
+            case 4: // Usage: a small bar chart (three bars over a baseline).
+            {
+                float baseY = y + h - 1f;
+                g.DrawLine(pen, x, baseY, x + w, baseY);
+                g.DrawLine(pen, x + w * 0.22f, baseY, x + w * 0.22f, y + h * 0.55f);
+                g.DrawLine(pen, x + w * 0.50f, baseY, x + w * 0.50f, y + h * 0.22f);
+                g.DrawLine(pen, x + w * 0.78f, baseY, x + w * 0.78f, y + h * 0.68f);
+                break;
+            }
         }
     }
 
     // --- text + shape helpers ----------------------------------------------------
 
-    private static void DrawClippedText(Graphics g, string text, Font font, Color color, Rectangle rect)
+    private static void DrawClippedText(Graphics g, string text, Font font, Color color, Rectangle rect,
+        TextFormatFlags extra = TextFormatFlags.NoPrefix)
     {
         if (text.Length == 0) return;
         // Fast path: fits as-is.
         if (TextRenderer.MeasureText(g, text, font).Width <= rect.Width)
         {
             TextRenderer.DrawText(g, text, font, rect, color,
-                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                TextFormatFlags.SingleLine | extra);
             return;
         }
 
@@ -583,7 +802,7 @@ public sealed class PanelForm : Form
         }
 
         TextRenderer.DrawText(g, lo > 0 ? text[..lo] + ellipsis : ellipsis, font, rect, color,
-            TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            TextFormatFlags.SingleLine | extra);
     }
 
     private static GraphicsPath RoundedRectanglePath(Rectangle r, int radius)

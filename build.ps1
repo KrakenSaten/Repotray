@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds GitHub Tray as a self-contained native ARM64 (win-arm64) Release build.
+  Builds Repotray as a self-contained native ARM64 (win-arm64) Release build.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\build.ps1
@@ -47,4 +47,4 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host ''
-Write-Host "Published: $Output\GitHubTray.exe"
+Write-Host "Published: $Output\Repotray.exe"

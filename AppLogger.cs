@@ -1,10 +1,10 @@
 using System.Text;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// Local-only diagnostics log: a rotating <c>app.log</c> under
-/// %LOCALAPPDATA%\GitHubTray\logs. No uploads, no analytics, no network —
+/// %LOCALAPPDATA%\Repotray\logs. No uploads, no analytics, no network —
 /// everything stays on this machine. The log never contains the GitHub token.
 /// </summary>
 public sealed class AppLogger : IDisposable

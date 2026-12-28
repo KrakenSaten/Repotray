@@ -4,7 +4,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// Read-only GitHub REST client.
@@ -17,6 +17,8 @@ namespace KrakenSaten.GitHubTray;
 /// - Conditional requests (stored ETag / If-Modified-Since) handle 304 so
 ///   unchanged data costs no rate limit.
 /// - Dependabot 403/404 (feature disabled per repo) is "no data", not a failure.
+/// - Billing usage is fault-isolated: every usage failure lands in the Usage
+///   section's own "unavailable" state and never sets the global error flag.
 /// </summary>
 public sealed class GitHubClient : IDisposable
 {
@@ -28,8 +30,19 @@ public sealed class GitHubClient : IDisposable
     private readonly string _apiBase;
     private readonly AppLogger _log;
 
+    /// <summary>Test-only override of the usage-endpoint username (--usage-user).</summary>
+    private readonly string? _usageUserOverride;
+
     private string? _token;
     private string _lastTokenFailure = "not attempted";
+
+    // Billing usage (hourly) state: the last outcome is reused between fetches;
+    // a fetch is due when an hour has passed or the calendar month changed.
+    private string? _userLogin;
+    private UsageData? _lastUsage;
+    private DateTimeOffset _lastUsageAttempt = DateTimeOffset.MinValue;
+    private int _usageYear;
+    private int _usageMonth;
 
     // Conditional-request cache: request URL -> last good body + ETag.
     private readonly Dictionary<string, CachedBody> _cache = new();
@@ -46,10 +59,11 @@ public sealed class GitHubClient : IDisposable
     public bool RateLimitWarning { get; private set; }
     public string ApiBase => _apiBase;
 
-    public GitHubClient(AppLogger log, string apiBase = DefaultApiBase)
+    public GitHubClient(AppLogger log, string apiBase = DefaultApiBase, string? usageUserOverride = null)
     {
         _log = log;
         _apiBase = apiBase.TrimEnd('/');
+        _usageUserOverride = usageUserOverride;
         _http = new HttpClient(new ReadOnlyGuardHandler(new SocketsHttpHandler()))
         {
             Timeout = TimeSpan.FromSeconds(30),
@@ -158,6 +172,10 @@ public sealed class GitHubClient : IDisposable
 
         // 3. Inbox (first page only).
         await PollNotificationsAsync(snapshot, errors, ct);
+
+        // 4. Billing usage (hourly). Fault-isolated by design: a usage failure
+        //    never touches the shared error list or the global Error flag.
+        await PollUsageAsync(snapshot, ct);
 
         // Newest first within each section.
         snapshot.PullRequests.Sort((a, b) => b.Timestamp.CompareTo(a.Timestamp));
@@ -276,6 +294,120 @@ public sealed class GitHubClient : IDisposable
         }
     }
 
+    // --- billing usage (hourly, fault-isolated) --------------------------------
+
+    /// <summary>
+    /// Fetches the current month's billing usage. Owner decision: at most one
+    /// request per hour — an elapsed-time gate inside the existing cycle
+    /// (following the notifications X-Poll-Interval pattern) — and always a
+    /// re-fetch when the calendar month changes. Between fetches the last
+    /// outcome is reused so the panel keeps showing it. Fault-isolated: every
+    /// failure path lands in the Usage section's own "unavailable" state and
+    /// never sets the snapshot's global Error flag.
+    /// </summary>
+    private async Task PollUsageAsync(PollSnapshot snapshot, CancellationToken ct)
+    {
+        DateTime localNow = DateTime.Now;
+        int year = localNow.Year;
+        int month = localNow.Month;
+
+        bool due = _lastUsage is null
+            || year != _usageYear || month != _usageMonth
+            || DateTimeOffset.Now - _lastUsageAttempt >= TimeSpan.FromHours(1);
+
+        if (!due)
+        {
+            snapshot.Usage = _lastUsage;
+            return;
+        }
+
+        _lastUsageAttempt = DateTimeOffset.Now;
+        _usageYear = year;
+        _usageMonth = month;
+
+        string? username = await GetUsernameAsync(ct);
+        if (string.IsNullOrEmpty(username))
+        {
+            _lastUsage = MarkUsageUnavailable(year, month);
+            snapshot.Usage = _lastUsage;
+            _log.AppLog("usage: unavailable (authenticated username could not be determined)");
+            return;
+        }
+
+        string url = $"{_apiBase}/users/{Uri.EscapeDataString(username)}" +
+                     $"/settings/billing/usage?year={year}&month={month:00}";
+        ApiResult result = await GetAsync(url, ct);
+
+        if (result.Success && result.Status == 200)
+        {
+            UsageData? usage = ParseUsage(result.Body, year, month);
+            if (usage is not null)
+            {
+                _lastUsage = usage;
+                snapshot.Usage = usage;
+                _log.AppLog($"usage: {year}-{month:00}, {usage.ItemCount} items, {usage.Repos.Count} repos, " +
+                            $"gross {Money.Format(usage.GrossAmount)}, discount {Money.Format(usage.DiscountAmount)}, " +
+                            $"net {Money.Format(usage.NetAmount)} " +
+                            $"(next fetch due after {_lastUsageAttempt.AddHours(1):HH:mm})");
+                return;
+            }
+
+            _lastUsage = MarkUsageUnavailable(year, month);
+            _log.AppLog("usage: unavailable (payload could not be parsed)");
+        }
+        else if (result.Status is 403 or 404)
+        {
+            // Requires the 'user' token scope + billing access: "unavailable",
+            // never a global failure (Dependabot philosophy).
+            _lastUsage = MarkUsageUnavailable(year, month);
+            _log.AppLog($"usage: unavailable (endpoint refused {result.Status}; " +
+                        "the usage endpoint requires the 'user' token scope)");
+        }
+        else
+        {
+            _lastUsage = MarkUsageUnavailable(year, month);
+            _log.AppLog($"usage: unavailable ({result.Error})");
+        }
+
+        snapshot.Usage = _lastUsage;
+    }
+
+    private static UsageData MarkUsageUnavailable(int year, int month) => new()
+    {
+        Year = year,
+        Month = month,
+        Unavailable = true,
+        FetchedAt = DateTimeOffset.Now,
+    };
+
+    /// <summary>
+    /// The authenticated user's login, fetched once per app run via GET /user
+    /// and cached. The billing usage endpoint is user-scoped, so the login must
+    /// be the authenticated account's own; repository owner names are not a
+    /// safe substitute (an owned org repository would report the org). A
+    /// test-only override (--usage-user, mirroring --api-base) replaces the
+    /// lookup so the fault-isolation path can be exercised deliberately.
+    /// </summary>
+    private async Task<string?> GetUsernameAsync(CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(_usageUserOverride)) return _usageUserOverride;
+        if (!string.IsNullOrEmpty(_userLogin)) return _userLogin;
+
+        ApiResult result = await GetAsync($"{_apiBase}/user", ct);
+        if (result.Success && result.Status == 200)
+        {
+            using JsonDocument? doc = SafeParse(result.Body);
+            string login = doc is not null ? GetStr(doc.RootElement, "login") : string.Empty;
+            if (login.Length > 0)
+            {
+                _userLogin = login;
+                return login;
+            }
+        }
+
+        return null;
+    }
+
     // --- HTTP -----------------------------------------------------------------
 
     private readonly record struct ApiResult(int Status, string Body, string? Error)
@@ -295,7 +427,7 @@ public sealed class GitHubClient : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
-        request.Headers.TryAddWithoutValidation("User-Agent", "GitHubTray/1.0");
+        request.Headers.TryAddWithoutValidation("User-Agent", "Repotray/1.1");
         if (!string.IsNullOrEmpty(_token))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
 
@@ -528,6 +660,62 @@ public sealed class GitHubClient : IDisposable
     }
 
     /// <summary>
+    /// Shapes the detailed usage payload into monthly totals (sum over all
+    /// items) + per-repository gross totals (grouped by repositoryName, sorted
+    /// descending, ties by name). Items without a repository name still count
+    /// toward the totals but form no repo row. Returns null when the payload
+    /// cannot be parsed (treated as "unavailable", never as a global error);
+    /// a valid payload with zero items yields ItemCount = 0.
+    /// </summary>
+    private static UsageData? ParseUsage(string body, int year, int month)
+    {
+        using JsonDocument? doc = SafeParse(body);
+        if (doc is null || doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+
+        var usage = new UsageData
+        {
+            Year = year,
+            Month = month,
+            FetchedAt = DateTimeOffset.Now,
+        };
+
+        decimal gross = 0m, discount = 0m, net = 0m;
+        var perRepo = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        int itemCount = 0;
+
+        if (doc.RootElement.TryGetProperty("usageItems", out JsonElement items)
+            && items.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in items.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+
+                decimal itemGross = GetDecimal(item, "grossAmount");
+                gross += itemGross;
+                discount += GetDecimal(item, "discountAmount");
+                net += GetDecimal(item, "netAmount");
+                itemCount++;
+
+                string repoName = GetStr(item, "repositoryName");
+                if (repoName.Length > 0)
+                    perRepo[repoName] = perRepo.GetValueOrDefault(repoName) + itemGross;
+            }
+        }
+
+        usage.GrossAmount = gross;
+        usage.DiscountAmount = discount;
+        usage.NetAmount = net;
+        usage.ItemCount = itemCount;
+        usage.Repos = perRepo
+            .OrderByDescending(pair => pair.Value)
+            .ThenBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => new UsageRepo { Name = pair.Key, GrossAmount = pair.Value })
+            .ToList();
+
+        return usage;
+    }
+
+    /// <summary>
     /// Maps a notification's API subject URL to a github.com page. The notification
     /// payload carries no html_url, so the known subject types are translated and
     /// everything else falls back to the repository page (or the notifications inbox).
@@ -604,6 +792,12 @@ public sealed class GitHubClient : IDisposable
             && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int result)
                 ? result
                 : 0;
+
+    private static decimal GetDecimal(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out JsonElement value)
+            && value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out decimal result)
+                ? result
+                : 0m;
 
     private static DateTimeOffset GetDate(JsonElement element, params string[] names)
     {

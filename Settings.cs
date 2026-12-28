@@ -1,8 +1,8 @@
 using System.Text.Json;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
-/// <summary>Persisted user settings (JSON, %LOCALAPPDATA%\GitHubTray\settings.json).</summary>
+/// <summary>Persisted user settings (JSON, %LOCALAPPDATA%\Repotray\settings.json).</summary>
 public sealed class AppSettings
 {
     public const int MinIntervalSeconds = 60;

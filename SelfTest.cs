@@ -1,15 +1,15 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// Headless verification of the full API client and data shaping. It exercises
 /// the token path, one live poll cycle, the read-only guard, the issues/pull-request
-/// filter and the offline cache round-trip. It prints per-section counts and exits
-/// 0 on success / non-zero on failure. No UI is created.
+/// filter, the billing-usage shaping and the offline cache round-trip. It prints
+/// per-section counts and exits 0 on success / non-zero on failure. No UI is created.
 ///
-/// Run:  GitHubTray.exe --self-test [--api-base &lt;url&gt;]
+/// Run:  Repotray.exe --self-test [--api-base &lt;url&gt;] [--usage-user &lt;login&gt;]
 ///
 /// A WinExe has no console: output is attached/allocated for interactive runs and
 /// ALWAYS written to a temp file, which is the reliable channel.
@@ -32,7 +32,7 @@ public static class SelfTest
 
         string apiBase = CliOptions.GetApiBase(args);
 
-        Report.AppendLine("GitHub Tray self-test");
+        Report.AppendLine("Repotray self-test");
         Report.AppendLine($"api base:  {apiBase}");
         Report.AppendLine($"time:      {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         Report.AppendLine();
@@ -62,7 +62,7 @@ public static class SelfTest
         // --- token + live poll cycle ------------------------------------------
 
         using var logger = new AppLogger();
-        using var client = new GitHubClient(logger, apiBase);
+        using var client = new GitHubClient(logger, apiBase, CliOptions.GetUsageUser(args));
 
         Check("token path: 'gh auth token' succeeds", () =>
         {
@@ -88,6 +88,7 @@ public static class SelfTest
         Report.AppendLine($"  open issues        : {snapshot.Issues.Count}");
         Report.AppendLine($"  notifications      : {snapshot.Notifications.Count}");
         Report.AppendLine($"  dependabot alerts  : {snapshot.DependabotAlerts.Count}");
+        Report.AppendLine($"  usage items        : {UsageSummaryLine(snapshot.Usage)}");
         Report.AppendLine($"  rate limit left    : {snapshot.RateLimitRemaining?.ToString() ?? "n/a"}");
         Report.AppendLine($"  requests / 304s    : {snapshot.RequestCount} / {snapshot.NotModifiedCount}");
         if (!string.IsNullOrEmpty(snapshot.Error))
@@ -132,11 +133,58 @@ public static class SelfTest
             Assert(!dependabotAsError, "no dependabot 403/404 surfaced as an error");
         });
 
+        // --- billing usage ------------------------------------------------------
+
+        Check("billing usage: fetched, or gracefully unavailable", () =>
+        {
+            UsageData? usage = snapshot.Usage;
+            if (usage is null)
+            {
+                Assert(false, "usage data present after the poll cycle");
+                return;
+            }
+
+            if (usage.Unavailable)
+            {
+                // Dependabot philosophy: a refused/unparseable usage endpoint is
+                // "unavailable", never a failure — the exit code stays 0.
+                Report.AppendLine("    usage unavailable (endpoint refused or payload unparseable) — not a failure");
+                return;
+            }
+
+            Report.AppendLine($"    month:        {usage.Year}-{usage.Month:00}");
+            Report.AppendLine($"    usage items:  {usage.ItemCount}");
+            Report.AppendLine($"    repos:        {usage.Repos.Count}");
+            Report.AppendLine($"    gross:        {Money.Format(usage.GrossAmount)}");
+            Report.AppendLine($"    discount:     {Money.Format(usage.DiscountAmount)}");
+            Report.AppendLine($"    net:          {Money.Format(usage.NetAmount)}");
+            if (usage.Repos.Count > 0)
+            {
+                UsageRepo top = usage.Repos[0];
+                Report.AppendLine($"    top repo:     {top.Name} ({Money.Format(top.GrossAmount)})");
+            }
+
+            // Shape assertions: sorted descending; positive gross when items exist.
+            bool sorted = true;
+            for (int i = 1; i < usage.Repos.Count; i++)
+            {
+                if (usage.Repos[i].GrossAmount > usage.Repos[i - 1].GrossAmount)
+                {
+                    sorted = false;
+                    break;
+                }
+            }
+            Assert(sorted, "per-repo list sorted by gross amount descending");
+
+            if (usage.ItemCount > 0)
+                Assert(usage.GrossAmount > 0m, "monthly gross total is positive when usage items exist");
+        });
+
         // --- offline cache round-trip ------------------------------------------
 
         Check("offline cache round-trip preserves counts", () =>
         {
-            string tempPath = Path.Combine(Path.GetTempPath(), $"github-tray-selftest-{Guid.NewGuid():N}.json");
+            string tempPath = Path.Combine(Path.GetTempPath(), $"repotray-selftest-{Guid.NewGuid():N}.json");
             try
             {
                 CacheStore.Save(snapshot, tempPath);
@@ -163,7 +211,7 @@ public static class SelfTest
         try { Console.Write(output); } catch { /* no console available */ }
         try
         {
-            File.WriteAllText(Path.Combine(Path.GetTempPath(), "github-tray-selftest.log"), output);
+            File.WriteAllText(Path.Combine(Path.GetTempPath(), "repotray-selftest.log"), output);
         }
         catch
         {
@@ -199,4 +247,12 @@ public static class SelfTest
             Report.AppendLine($"    FAIL: {message}");
         }
     }
+
+    /// <summary>One-line usage status for the per-section counts block.</summary>
+    private static string UsageSummaryLine(UsageData? usage) => usage switch
+    {
+        null => "not fetched",
+        { Unavailable: true } => "unavailable",
+        _ => $"{usage.ItemCount} items / {usage.Repos.Count} repos / gross {Money.Format(usage.GrossAmount)}",
+    };
 }

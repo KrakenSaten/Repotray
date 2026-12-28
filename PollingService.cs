@@ -1,4 +1,4 @@
-namespace KrakenSaten.GitHubTray;
+namespace KrakenSaten.Repotray;
 
 /// <summary>
 /// Background polling loop. Runs <see cref="GitHubClient.PollAsync"/> on a task
