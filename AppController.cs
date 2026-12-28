@@ -214,6 +214,7 @@ public sealed class AppController : IDisposable
             snapshot.Notifications = _snapshot.Notifications;
             snapshot.DependabotAlerts = _snapshot.DependabotAlerts;
             snapshot.Repos = _snapshot.Repos.Count > 0 ? _snapshot.Repos : snapshot.Repos;
+            snapshot.Usage ??= _snapshot.Usage; // keep last-good usage across a failed cycle
         }
 
         _snapshot = snapshot;
